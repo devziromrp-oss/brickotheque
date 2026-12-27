@@ -1,0 +1,11 @@
+{
+  "version": "2026.12.27",
+  "schema": 1,
+  "file": "catalogue.sqlite.gz",
+  "size": 2006575,
+  "sha256": "1b7b96113d26a0bb634b7f7a416c431a801dec286183de79787fdb99040bce1d",
+  "sets": 29017,
+  "ean": 9568,
+  "price_eur": 6453,
+  "data": "15dbfd8ed4e9ea0347270715e8f665c98d8da7bbffe1519901f04d47243ffc1b"
+}

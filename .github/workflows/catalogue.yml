@@ -1,0 +1,59 @@
+# Régénère chaque mois le catalogue téléchargé par l'app Brickothèque (catalogue/catalogue.json + .sqlite.gz).
+# Sources : exports publics Rebrickable + API Brickset (clé dans le secret BRICKSET_KEY, jamais affichée).
+# Le script refuse un catalogue nettement plus pauvre que celui déjà publié (voir check_against_previous).
+name: Catalogue mensuel
+
+on:
+  schedule:
+    - cron: "17 4 3 * *" # le 3 de chaque mois, 04:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: catalogue
+  cancel-in-progress: false
+
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Générer le catalogue
+        env:
+          BRICKSET_KEY: ${{ secrets.BRICKSET_KEY }}
+        run: |
+          if [ -z "$BRICKSET_KEY" ]; then echo "Secret BRICKSET_KEY absent : arrêt (codes-barres et prix seraient perdus)"; exit 1; fi
+          python -I outils/build_catalogue.py \
+            --work "$RUNNER_TEMP/catalogue" \
+            --assets none \
+            --sample outils/catalogue_sample.json \
+            --publish catalogue
+
+      - name: Publier s'il a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Le fichier change à chaque génération (date) : on compare l'empreinte des sets (« data »).
+          old=$(git show HEAD:catalogue/catalogue.json | python -c 'import json,sys;print(json.load(sys.stdin).get("data",""))')
+          new=$(python -c 'import json;print(json.load(open("catalogue/catalogue.json"))["data"])')
+          if [ "$old" = "$new" ]; then
+            echo "Catalogue identique : rien à publier"
+            git checkout -- catalogue
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalogue/catalogue.sqlite.gz catalogue/catalogue.json
+          git commit -m "Catalogue $(python -c 'import json;print(json.load(open("catalogue/catalogue.json"))["version"])')"
+          git push
+          # Un push fait avec le jeton du workflow ne relance pas toujours GitHub Pages : on demande la construction.
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" || echo "Construction Pages non demandée (elle partira au prochain push)"
